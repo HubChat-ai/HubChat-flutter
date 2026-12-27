@@ -21,7 +21,7 @@ flutter pub add hubchat
 
 ```yaml
 dependencies:
-  hubchat: ^1.0.4
+  hubchat: ^1.1.0
 ```
 
 ## استفاده
