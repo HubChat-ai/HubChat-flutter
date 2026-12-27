@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -15,7 +16,15 @@ class HubChatController extends ChangeNotifier {
     _webView = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(const Color(0xfff4f6fa))
-      ..addJavaScriptChannel('HubChatBridge', onMessageReceived: (message) => _onBridge(message.message));
+      ..addJavaScriptChannel('HubChatBridge', onMessageReceived: (message) => _onBridge(message.message))
+      ..setNavigationDelegate(NavigationDelegate(
+        onPageStarted: (_) => _ready = false,
+        onWebResourceError: (error) {
+          // Not loaded after all (e.g. offline): the next open() tries again.
+          if ((error.isForMainFrame ?? false) && !_ready) _loaded = false;
+        },
+        onNavigationRequest: _onNavigation,
+      ));
 
     final platform = _webView.platform;
     if (platform is AndroidWebViewController) {
@@ -33,15 +42,26 @@ class HubChatController extends ChangeNotifier {
   int unread = 0;
   bool _loaded = false;
 
+  /// True once the page listens for messages; anything sent earlier would be lost.
+  bool _ready = false;
+  bool _disposed = false;
+  Timer? _preload;
+
   /// Called for every event from the widget: ready, close, unread.
   void Function(Map<String, dynamic> event)? onEvent;
+
+  /// Called for links to other sites and apps (Telegram, phone, mail...). Open them with
+  /// `url_launcher`, for example. Without it they open inside the panel.
+  void Function(Uri uri)? onExternalLink;
 
   WebViewController get webView => _webView;
 
   Future<void> initialize() async {
-    settings = await HubChatSettings.fetch(baseUrl, widgetKey);
+    final fetched = await HubChatSettings.fetch(baseUrl, widgetKey);
+    if (_disposed) return;
+    settings = fetched;
     notifyListeners();
-    Future.delayed(const Duration(milliseconds: 2500), load);
+    _preload = Timer(const Duration(milliseconds: 2500), load);
   }
 
   /// Loads the widget page (also done on idle, like widget.js, so unread messages arrive while closed).
@@ -96,7 +116,7 @@ class HubChatController extends ChangeNotifier {
   }
 
   void _sendIdentity() {
-    if (!_loaded) return;
+    if (!_ready) return;
     if (_pendingLogout) {
       _pendingLogout = false;
       _webView.runJavaScript("window.postMessage({source:'hubchat-loader',type:'logout'},'*');").catchError((_) {});
@@ -109,16 +129,28 @@ class HubChatController extends ChangeNotifier {
 
   void _sendScreen() {
     final screen = _screen;
-    if (screen == null || !_loaded) return;
+    if (screen == null || !_ready) return;
     final payload = jsonEncode({'source': 'hubchat-loader', 'type': 'page', ...screen});
     _webView.runJavaScript("window.postMessage($payload,'*');").catchError((_) {});
   }
 
   void _command(String type) {
+    if (!_ready) return;
     _webView.runJavaScript("window.postMessage({source:'hubchat-loader',type:'$type'},'*');").catchError((_) {});
   }
 
+  NavigationDecision _onNavigation(NavigationRequest request) {
+    final open = onExternalLink;
+    final uri = Uri.tryParse(request.url);
+    if (open == null || uri == null || !request.isMainFrame || uri.scheme == 'about' || uri.host == Uri.parse(baseUrl).host) {
+      return NavigationDecision.navigate;
+    }
+    open(uri);
+    return NavigationDecision.prevent;
+  }
+
   void _onBridge(String raw) {
+    if (_disposed) return;
     final Map<String, dynamic> data;
     try {
       data = jsonDecode(raw) as Map<String, dynamic>;
@@ -131,6 +163,7 @@ class HubChatController extends ChangeNotifier {
       case 'close':
         close();
       case 'ready':
+        _ready = true;
         _sendScreen();
         _sendIdentity();
         if (isOpen) _command('open');
@@ -146,5 +179,12 @@ class HubChatController extends ChangeNotifier {
   Future<List<String>> _pickFiles(FileSelectorParams params) async {
     final result = await FilePicker.platform.pickFiles(allowMultiple: params.mode == FileSelectorMode.openMultiple);
     return result?.files.where((f) => f.path != null).map((f) => Uri.file(File(f.path!).path).toString()).toList() ?? [];
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _preload?.cancel();
+    super.dispose();
   }
 }

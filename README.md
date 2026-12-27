@@ -38,6 +38,7 @@ ElevatedButton(onPressed: hubChat.open, child: const Text('پشتیبانی'));
 
 - `showLauncher: false` دکمه‌ی شناور را پنهان می‌کند تا فقط با `hubChat.open()` باز شود.
 - `hubChat.unread` و `hubChat.onEvent` برای نمایش تعداد پیام خوانده‌نشده در UI خودتان.
+- `hubChat.onExternalLink` برای باز کردن لینک‌های بیرونی (تلگرام، تلفن، سایت‌های دیگر) با ابزار خودتان، مثلاً `url_launcher`. اگر تنظیم نشود، لینک داخل پنجره‌ی گفتگو باز می‌شود.
 
 
 ### صفحه‌ی فعلی کاربر

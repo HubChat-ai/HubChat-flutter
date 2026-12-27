@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+- Android back closes the chat panel when `HubChat` is used in `MaterialApp.builder`.
+- `identify()` and `logout()` called while the page is still loading are no longer lost.
+- A page that failed to load (for example offline) is loaded again on the next `open()`.
+- `onExternalLink` hands links to other sites and apps to your code.
+- Requires Flutter 3.27, which the package already needed to compile.
+
 ## 1.0.4
 - `identify()` and `logout()` for logged-in users (name, mobile, email, national code, custom data, signed with HMAC).
 

@@ -19,10 +19,80 @@ class HubChat extends StatefulWidget {
 }
 
 class _HubChatState extends State<HubChat> {
+  LocalHistoryEntry? _backEntry;
+
   @override
   void initState() {
     super.initState();
+    widget.controller.addListener(_syncBackEntry);
     if (widget.controller.settings == null) widget.controller.initialize();
+  }
+
+  @override
+  void didUpdateWidget(HubChat oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller == widget.controller) return;
+    oldWidget.controller.removeListener(_syncBackEntry);
+    widget.controller.addListener(_syncBackEntry);
+    if (widget.controller.settings == null) widget.controller.initialize();
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_syncBackEntry);
+    super.dispose();
+  }
+
+  /// In `MaterialApp.builder` there is no route above this widget, so PopScope cannot see the
+  /// Android back button. An entry in the current route's history closes the panel instead.
+  void _syncBackEntry() {
+    if (!mounted || ModalRoute.of(context) != null) return;
+
+    if (!widget.controller.isOpen) {
+      final entry = _backEntry;
+      _backEntry = null;
+      entry?.remove();
+      return;
+    }
+
+    if (_backEntry != null) return;
+    final navigator = _navigatorBelow();
+    Route<dynamic>? current;
+    navigator?.popUntil((route) {
+      current = route;
+      return true;
+    });
+    final route = current;
+    if (navigator == null || route is! ModalRoute<dynamic>) return;
+
+    final entry = LocalHistoryEntry(
+      impliesAppBarDismissal: false,
+      onRemove: () {
+        NavigationNotification(canHandlePop: navigator.canPop()).dispatch(navigator.context);
+        if (_backEntry == null) return;
+        _backEntry = null;
+        widget.controller.close();
+      },
+    );
+    _backEntry = entry;
+    route.addLocalHistoryEntry(entry);
+    // Android asks the app about the back gesture only while something can handle it.
+    const NavigationNotification(canHandlePop: true).dispatch(navigator.context);
+  }
+
+  NavigatorState? _navigatorBelow() {
+    NavigatorState? found;
+    void visit(Element element) {
+      if (found != null) return;
+      if (element is StatefulElement && element.state is NavigatorState) {
+        found = element.state as NavigatorState;
+        return;
+      }
+      element.visitChildren(visit);
+    }
+
+    context.visitChildElements(visit);
+    return found;
   }
 
   @override
